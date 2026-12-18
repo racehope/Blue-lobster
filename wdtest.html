@@ -1,0 +1,40 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>wd test</title></head><body><pre id="o">running…</pre><script>
+const norm=s=>s.toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]/g,'');
+const stem=n=>{if(/[а-я]/.test(n)){const s=n.replace(/(ами|ями|ого|его|ому|ему|ов|ев|ей|ах|ях|ом|ем|ой|ий|ый|ая|яя|ое|ее|ые|ие|ую|юю|а|я|о|е|ы|и|у|ю|ь|й)$/,'');return s.length>=3?s:n}const s=n.replace(/(ies|es|s)$/,'');return s.length>=3?s:n};
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+/* ═══════════ Проверка ответа через Википедию (Wikidata) ═══════════
+   Срабатывает, когда ответа нет в questions.json.
+   1) wbsearchentities ищет предмет по названию (на русском или английском).
+   2) Оставляем только те результаты, где название совпало с тем, что ввёл игрок.
+   3) SPARQL-запрос проверяет, что предмет подходит под категорию вопроса
+      (шаблон берётся из поля "wd" вопроса в questions.json),
+      и узнаёт, на скольких языках про него есть статья (sitelinks).
+   4) Чем больше языков, тем известнее предмет и тем ниже редкость.
+   Найденные ответы запоминаются в localStorage (rak:learn) — второй раз без интернета. */
+const WD_API='https://www.wikidata.org/w/api.php',WD_SPARQL='https://query.wikidata.org/sparql';
+const wdSig=()=>typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(9000):undefined;
+async function wdSearch(text,lang){
+ const u=`${WD_API}?action=wbsearchentities&format=json&origin=*&type=item&limit=12&language=${lang}&uselang=${lang}&search=${encodeURIComponent(text)}`;
+ const r=await fetch(u,{signal:wdSig()});if(!r.ok)throw new Error('search '+r.status);return(await r.json()).search||[]}
+// редкость по числу языковых версий статьи: известное — мелко, малоизвестное — глубоко
+const wdTier=sl=>sl>=150?2:sl>=70?3:sl>=25?4:5;
+async function online(d,typed){
+ if(!d||!d.wd)return null;const n=norm(typed);if(n.length<3)return null;
+ const learned=store.get('rak:learn')||{};const known=(learned[d.id]||{})[n];if(known)return known;
+ const lang=/[а-яё]/i.test(typed)?'ru':'en';
+ const same=s=>{const m=norm((s.match&&s.match.text)||s.label||'');return m===n||stem(m)===stem(n)};
+ let cand=(await wdSearch(typed,lang)).filter(same);
+ if(!cand.length&&stem(n)!==n)cand=(await wdSearch(stem(n),lang)).filter(same);
+ const ids=[...new Set(cand.map(s=>s.id).filter(id=>/^Q\d+$/.test(id)))].slice(0,10);if(!ids.length)return null;
+ const q=`SELECT ?item ?sl WHERE { VALUES ?item { ${ids.map(i=>'wd:'+i).join(' ')} } ${d.wd} ?item wikibase:sitelinks ?sl . }`;
+ const r=await fetch(`${WD_SPARQL}?format=json&query=${encodeURIComponent(q)}`,{signal:wdSig()});if(!r.ok)throw new Error('sparql '+r.status);
+ const ok=new Map(((await r.json()).results.bindings||[]).map(b=>[b.item.value.split('/').pop(),+b.sl.value]));
+ const best=cand.find(s=>ok.has(s.id));if(!best)return null;
+ const sl=ok.get(best.id);if(sl<(d.wdMin||5))return null;
+ const v={lab:String(best.label||typed),tier:wdTier(sl),sl};
+ (learned[d.id]=learned[d.id]||{})[n]=v;store.set('rak:learn',learned);return v}
+
+const TESTS=[["fruit", "саподилла"], ["fruit", "банан"], ["fruit", "sapodilla"], ["eu-capital", "Valletta"], ["eu-capital", "Мадрид"], ["russia-city", "Ессентуки"], ["russia-city", "Тольятти"], ["instrument", "окарина"], ["instrument", "фисгармония"], ["dog-breed", "веймаранер"], ["dog-breed", "Weimaraner"], ["element", "рутений"], ["element", "neodymium"], ["currency", "песо"], ["currency", "крузейро"], ["bird", "зяблик"], ["bird", "kookaburra"], ["body-part", "мизинец"], ["asia-country", "Лаос"], ["asia-country", "Непал"], ["cheese", "проволоне"], ["cheese", "грана падано"], ["job", "кондитер"], ["job", "картограф"], ["furniture", "кресло-качалка"], ["constellation", "Жертвенник"], ["constellation", "Pavo"], ["berry", "клюква"], ["berry", "брусника"], ["drink", "ласси"], ["drink", "сидр"], ["car-brand", "Saab"], ["car-brand", "Лотус"], ["colour", "фисташковый"], ["colour", "vermilion"], ["insect", "жужелица"], ["insect", "кузнечики"], ["kitchen-item", "сотейник"], ["kitchen-item", "половник"], ["river", "Тура"], ["river", "Иртыш"], ["mountain", "Белуха"], ["mountain", "Хан-Тенгри"], ["gemstone", "морганит"], ["spice", "анис"], ["spice", "мускатный орех"], ["language", "кечуа"], ["language", "Quechua"], ["shape", "трапеция"], ["shape", "rhombus"], ["transport", "гидроцикл"], ["transport", "трамвай"], ["greek-myth", "Электра"], ["greek-myth", "Персефона"], ["olympic-sport", "фехтование"], ["olympic-sport", "бадминтон"], ["vegetable", "пак-чой"], ["vegetable", "патиссон"], ["river", "кот"], ["mountain", "стол"], ["fruit", "стол"], ["bird", "кошка"]];
+(async()=>{const D=(await (await fetch('questions.json',{cache:'no-cache'})).json()).questions;const o=document.getElementById('o');o.textContent='';
+for(const[id,t]of TESTS){const d=D.find(x=>x.id===id);let s;const t0=performance.now();try{localStorage.removeItem('rak:learn');const v=await online(d,t);s=v?('OK t'+v.tier+' sl='+v.sl+' '+v.lab):'no'}catch(e){s='ERR '+e.message}o.textContent+=id+' | '+t+' => '+s+' ('+Math.round(performance.now()-t0)+'ms)\n'}o.textContent+='DONE'})();
+</script></body></html>
