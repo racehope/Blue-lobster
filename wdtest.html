@@ -13,9 +13,11 @@ const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){retu
    Найденные ответы запоминаются в localStorage (rak:learn) — второй раз без интернета. */
 const WD_API='https://www.wikidata.org/w/api.php',WD_SPARQL='https://query.wikidata.org/sparql';
 const wdSig=()=>typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(9000):undefined;
+// fetch с одной повторной попыткой: сервисы Wikidata иногда коротко отказывают
+async function wdFetch(url,opt){for(let k=0;;k++){try{const r=await fetch(url,{...opt,signal:wdSig()});if(r.ok)return r.json();if(k)throw new Error('HTTP '+r.status)}catch(e){if(k)throw e}await new Promise(f=>setTimeout(f,1200))}}
 async function wdSearch(text,lang){
  const u=`${WD_API}?action=wbsearchentities&format=json&origin=*&type=item&limit=12&language=${lang}&uselang=${lang}&search=${encodeURIComponent(text)}`;
- const r=await fetch(u,{signal:wdSig()});if(!r.ok)throw new Error('search '+r.status);return(await r.json()).search||[]}
+ return(await wdFetch(u)).search||[]}
 // редкость по числу языковых версий статьи: известное — мелко, малоизвестное — глубоко
 const wdTier=sl=>sl>=150?2:sl>=70?3:sl>=25?4:5;
 async function online(d,typed){
@@ -27,14 +29,15 @@ async function online(d,typed){
  if(!cand.length&&stem(n)!==n)cand=(await wdSearch(stem(n),lang)).filter(same);
  const ids=[...new Set(cand.map(s=>s.id).filter(id=>/^Q\d+$/.test(id)))].slice(0,10);if(!ids.length)return null;
  const q=`SELECT ?item ?sl WHERE { VALUES ?item { ${ids.map(i=>'wd:'+i).join(' ')} } ${d.wd} ?item wikibase:sitelinks ?sl . }`;
- const r=await fetch(`${WD_SPARQL}?format=json&query=${encodeURIComponent(q)}`,{signal:wdSig()});if(!r.ok)throw new Error('sparql '+r.status);
- const ok=new Map(((await r.json()).results.bindings||[]).map(b=>[b.item.value.split('/').pop(),+b.sl.value]));
+ // POST простой формой — без лишних CORS-проверок и без ограничения на длину адреса
+ const j=await wdFetch(WD_SPARQL,{method:'POST',body:new URLSearchParams({query:q,format:'json'})});
+ const ok=new Map((j.results.bindings||[]).map(b=>[b.item.value.split('/').pop(),+b.sl.value]));
  const best=cand.find(s=>ok.has(s.id));if(!best)return null;
  const sl=ok.get(best.id);if(sl<(d.wdMin||5))return null;
- const v={lab:String(best.label||typed),tier:wdTier(sl),sl};
+ const v={lab:String((best.match&&best.match.text)||best.label||typed),tier:wdTier(sl),sl};
  (learned[d.id]=learned[d.id]||{})[n]=v;store.set('rak:learn',learned);return v}
 
-const TESTS=[["fruit", "саподилла"], ["fruit", "банан"], ["fruit", "sapodilla"], ["eu-capital", "Valletta"], ["eu-capital", "Мадрид"], ["russia-city", "Ессентуки"], ["russia-city", "Тольятти"], ["instrument", "окарина"], ["instrument", "фисгармония"], ["dog-breed", "веймаранер"], ["dog-breed", "Weimaraner"], ["element", "рутений"], ["element", "neodymium"], ["currency", "песо"], ["currency", "крузейро"], ["bird", "зяблик"], ["bird", "kookaburra"], ["body-part", "мизинец"], ["asia-country", "Лаос"], ["asia-country", "Непал"], ["cheese", "проволоне"], ["cheese", "грана падано"], ["job", "кондитер"], ["job", "картограф"], ["furniture", "кресло-качалка"], ["constellation", "Жертвенник"], ["constellation", "Pavo"], ["berry", "клюква"], ["berry", "брусника"], ["drink", "ласси"], ["drink", "сидр"], ["car-brand", "Saab"], ["car-brand", "Лотус"], ["colour", "фисташковый"], ["colour", "vermilion"], ["insect", "жужелица"], ["insect", "кузнечики"], ["kitchen-item", "сотейник"], ["kitchen-item", "половник"], ["river", "Тура"], ["river", "Иртыш"], ["mountain", "Белуха"], ["mountain", "Хан-Тенгри"], ["gemstone", "морганит"], ["spice", "анис"], ["spice", "мускатный орех"], ["language", "кечуа"], ["language", "Quechua"], ["shape", "трапеция"], ["shape", "rhombus"], ["transport", "гидроцикл"], ["transport", "трамвай"], ["greek-myth", "Электра"], ["greek-myth", "Персефона"], ["olympic-sport", "фехтование"], ["olympic-sport", "бадминтон"], ["vegetable", "пак-чой"], ["vegetable", "патиссон"], ["river", "кот"], ["mountain", "стол"], ["fruit", "стол"], ["bird", "кошка"]];
-(async()=>{const D=(await (await fetch('questions.json',{cache:'no-cache'})).json()).questions;const o=document.getElementById('o');o.textContent='';
-for(const[id,t]of TESTS){const d=D.find(x=>x.id===id);let s;const t0=performance.now();try{localStorage.removeItem('rak:learn');const v=await online(d,t);s=v?('OK t'+v.tier+' sl='+v.sl+' '+v.lab):'no'}catch(e){s='ERR '+e.message}o.textContent+=id+' | '+t+' => '+s+' ('+Math.round(performance.now()-t0)+'ms)\n'}o.textContent+='DONE'})();
+const TESTS=[["fruit", "саподилла"], ["fruit", "sapodilla"], ["fruit", "фейхоа"], ["russia-city", "Ессентуки"], ["russia-city", "Тольятти"], ["russia-city", "Костанай"], ["instrument", "фисгармония"], ["dog-breed", "веймаранер"], ["element", "рутений"], ["element", "neodymium"], ["bird", "kookaburra"], ["berry", "клюква"], ["berry", "брусника"], ["car-brand", "Saab"], ["car-brand", "Лотус"], ["car-brand", "Lotus"], ["insect", "жужелица"], ["insect", "кузнечики"], ["kitchen-item", "сотейник"], ["spice", "анис"], ["transport", "гидроцикл"], ["transport", "трамвай"], ["olympic-sport", "фехтование"], ["mountain", "стол"], ["fruit", "стол"], ["river", "кот"], ["bird", "кошка"], ["vegetable", "топинамбуры"]];
+(async()=>{const D=(await (await fetch('questions.json?'+Date.now())).json()).questions;const o=document.getElementById('o');o.textContent='';
+for(const[id,t]of TESTS){const d=D.find(x=>x.id===id);let s;const t0=performance.now();try{localStorage.removeItem('rak:learn');const v=await online(d,t);s=v?('OK t'+v.tier+' sl='+v.sl+' '+v.lab):'no'}catch(e){s='ERR '+e.message}o.textContent+=id+' | '+t+' => '+s+' ('+Math.round(performance.now()-t0)+'ms)\n';await new Promise(f=>setTimeout(f,400))}o.textContent+='DONE'})();
 </script></body></html>
