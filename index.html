@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Синий рак</title>
-<meta name="claude:search" content="Синий рак (Blue crayfish) — ежедневная словесная игра в духе Krillion на русском и английском. Пиксельное озеро во весь экран: синий рак прыгает с кувшинки в воду, и чем реже твой верный ответ, тем глубже он ныряет мимо камышей, затонувшей лодки и сома к логову синих раков. Семь вопросов по двадцать секунд, уровни редкости от Головастика до Синего рака, нырок дня, случайные вопросы без повторов, исправление опечаток.">
+<meta name="claude:search" content="Синий рак (Blue crayfish) — ежедневная словесная игра в духе Krillion на русском и английском. Пиксельное озеро во весь экран: синий рак прыгает с кувшинки в воду, и чем реже твой верный ответ, тем глубже он ныряет мимо камышей, затонувшей лодки и сома к логову синих раков. Семь вопросов по двадцать секунд, уровни редкости от Головастика до Синего рака, нырок дня, случайные вопросы без повторов, исправление опечаток и проверка незнакомых ответов по Википедии.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Rubik:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -139,22 +139,57 @@ input:focus{border-color:var(--edge);outline:0}
 </div>
 
 <script>
+/* ════════════════════════════════════════════════════════════════
+   СИНИЙ РАК — весь код игры.
+   Части: 1 настройки · 2 тексты · 3 подготовка текста · 4 вопросы · 5 проверка ответа ·
+   6 выбор вопросов · 7 состояние · 8 Википедия · 9–12 графика · 13 ход игры ·
+   14 загрузка вопросов · 15 старт.
+   Вопросы лежат отдельно, в questions.json.
+   ════════════════════════════════════════════════════════════════ */
 {
+
+// ═══════════ 1. НАСТРОЙКИ ═══════════
+// T — уровни редкости: индекс 1..5 = t1..t5 в questions.json.
+//   p — сколько очков (метров) даёт уровень, c — цвет, s — значок для «поделиться».
+// SEC — секунд на вопрос. MAX — глубина дна (700 м = 7 вопросов × 100).
+// MSD — глубины ориентиров, по ним пишется «Глубже затонувшей лодки».
 const T=[null,{p:10,c:'#a9c6d6',s:'·'},{p:30,c:'#7fe3f0',s:'∘'},{p:60,c:'#ffd166',s:'○'},{p:85,c:'#ff8a65',s:'◎'},{p:100,c:'#6ea6ff',s:'★'}];
 const SEC=20,MAX=700;
 const MSD=[15,45,125,250,330,430,650];
+
+// ═══════════ 2. ТЕКСТЫ ═══════════
+// Все надписи интерфейса на двух языках. Код никогда не пишет текст напрямую,
+// а берёт его через X().имя — так переключение языка меняет всё сразу.
+// Некоторые значения — функции (q, typed, left), потому что в текст подставляются числа.
 const TX={
-ru:{title:'Синий рак',sub:'нырок дня',subR:'случайные вопросы',tag:'7 вопросов · 20 секунд · чем реже верный ответ, тем глубже ныряет рак',how:'▸ как играть',howP:'На каждый вопрос — один ответ. Засчитываются только правильные, а глубина зависит от того, насколько ответ редкий. Очко — метр вглубь, максимум 700 м. Можно отвечать и по-английски, а опечатки и окончания игра поправит сама.',dive:'▼ нырнуть ▼',res:'▼ итоги дня ▼',num:'нырок №',rand:'случайные вопросы ∞',day:'нырок дня ⟲',lang:'english',depth:'глубина',score:'очки',q:i=>`вопрос ${i} из 7`,over:'нырок окончен',cd:'рак ныряет · время пойдёт через секунду',ph:'Твой ответ',hint:'▼ чем реже, тем глубже ▼',sug:'Может, ты имел в виду: ',none:'Такого ответа нет в списке — пробуй другой',empty:'Впиши ответ',multi:'Один ответ за раз — выбери что-то одно',m:'м',s:'с',down:'вглубь',rare:' — редкий, как сам синий рак',typed:(a,b)=>`ты написал «${a}» — засчитано как «${b}»`,pop:'Самые частые ответы: ',time:'время вышло',stay:'Рак остался на месте. Блуп.',next:'дальше ▶',fin:'итоги ▶',noans:'нет ответа',blue:'Синие раки: ',copy:'скопировать',more:'ещё 7 вопросов ▼',home:'на поверхность ▲',tomorrow:'Новый нырок дня — завтра. ',left:(n,w)=>`Новых вопросов осталось: ${n}${w?' (пошли по второму кругу)':''}. `,note:'Редкость ответов прикинута вручную, а не по статистике игроков.',copied:'Скопировано.',say:['щёлк!','клац!','блуп!'],q0:'«',q1:'»',loading:'▼ загрузка вопросов… ▼',fail:'Не получилось загрузить вопросы. Если игра открыта как файл с компьютера, браузер не даёт ей читать соседние файлы — выбери questions.json кнопкой ниже или открой игру с хостинга.',srcT:'⚙ вопросы',srcInfo:(n,s)=>`Вопросов: ${n} · источник: ${s}`,cached:'сохранённая копия',urlPh:'ссылка на questions.json',load:'загрузить',file:'выбрать файл',bad:'В файле нет подходящих вопросов',okLoad:n=>`Загружено вопросов: ${n}`,
+ru:{title:'Синий рак',sub:'нырок дня',subR:'случайные вопросы',tag:'7 вопросов · 20 секунд · чем реже верный ответ, тем глубже ныряет рак',how:'▸ как играть',howP:'На каждый вопрос — один ответ. Засчитываются только правильные, а глубина зависит от того, насколько ответ редкий. Очко — метр вглубь, максимум 700 м. Можно отвечать и по-английски, а опечатки и окончания игра поправит сама. Если ответа нет в списке, игра проверит его в Википедии.',dive:'▼ нырнуть ▼',res:'▼ итоги дня ▼',num:'нырок №',rand:'случайные вопросы ∞',day:'нырок дня ⟲',lang:'english',depth:'глубина',score:'очки',q:i=>`вопрос ${i} из 7`,over:'нырок окончен',cd:'рак ныряет · время пойдёт через секунду',ph:'Твой ответ',hint:'▼ чем реже, тем глубже ▼',sug:'Может, ты имел в виду: ',none:'Такого ответа нет в списке — пробуй другой',empty:'Впиши ответ',multi:'Один ответ за раз — выбери что-то одно',m:'м',s:'с',down:'вглубь',rare:' — редкий, как сам синий рак',typed:(a,b)=>`ты написал «${a}» — засчитано как «${b}»`,pop:'Самые частые ответы: ',time:'время вышло',stay:'Рак остался на месте. Блуп.',next:'дальше ▶',fin:'итоги ▶',noans:'нет ответа',blue:'Синие раки: ',copy:'скопировать',more:'ещё 7 вопросов ▼',home:'на поверхность ▲',tomorrow:'Новый нырок дня — завтра. ',left:(n,w)=>`Новых вопросов осталось: ${n}${w?' (пошли по второму кругу)':''}. `,note:'Редкость ответов прикинута вручную, а не по статистике игроков.',copied:'Скопировано.',say:['щёлк!','клац!','блуп!'],q0:'«',q1:'»',checking:'проверяю в Википедии…',web:'Этого ответа не было в списке — он найден в Википедии, а редкость посчитана по тому, на скольких языках про него есть статья.',loading:'▼ загрузка вопросов… ▼',fail:'Не получилось загрузить вопросы. Если игра открыта как файл с компьютера, браузер не даёт ей читать соседние файлы — выбери questions.json кнопкой ниже или открой игру с хостинга.',srcT:'⚙ вопросы',srcInfo:(n,s)=>`Вопросов: ${n} · источник: ${s}`,cached:'сохранённая копия',urlPh:'ссылка на questions.json',load:'загрузить',file:'выбрать файл',bad:'В файле нет подходящих вопросов',okLoad:n=>`Загружено вопросов: ${n}`,
  tiers:['Головастик','Карась','Щука','Сом','Синий рак'],ms:['кувшинок','камышей','старой сети','затонувшей лодки','сомовьей лёжки','чёрной ямы','логова синих раков'],surface:'Остался у поверхности',deeper:'Глубже ',under:'Чуть под водой',
  lab:['здесь кончаются кувшинки','камыши уходят в ил','свет начинает тускнеть','старая рыбацкая сеть','сюда не доныривает ни одна утка','затонувшая лодка','здесь дремлет старый сом','темно, как в чулане','ЧЁРНАЯ ЯМА','вода холодная и густая','слышно, как щёлкают клешни','ЛОГОВО СИНИХ РАКОВ','дно — идеальный нырок кончается здесь']},
-en:{title:'Blue crayfish',sub:'daily dive',subR:'random prompts',tag:'7 prompts · 20 seconds · the rarer your right answer, the deeper the crayfish dives',how:'▸ how to play',howP:'One answer per prompt. Only correct answers count, and the rarer the answer, the deeper you sink. One point is one metre, 700 m at most. Typos and plurals are fixed for you, and answers in Russian count too.',dive:'▼ dive ▼',res:"▼ today's results ▼",num:'dive #',rand:'random prompts ∞',day:'daily dive ⟲',lang:'русский',depth:'depth',score:'score',q:i=>`prompt ${i} of 7`,over:'dive over',cd:'diving · the clock starts in a moment',ph:'Your answer',hint:'▼ rarer answers sink deeper ▼',sug:'Did you mean: ',none:'Not on the list — try another',empty:'Type an answer',multi:'One answer at a time — pick just one',m:'m',s:'s',down:'deeper',rare:' — as rare as a blue crayfish',typed:(a,b)=>`you typed “${a}” — counted as “${b}”`,pop:'Most common answers: ',time:"time's up",stay:'The crayfish stayed put. Blub.',next:'next ▶',fin:'results ▶',noans:'no answer',blue:'Blue crayfish: ',copy:'copy',more:'7 more ▼',home:'to the surface ▲',tomorrow:'A new daily dive tomorrow. ',left:(n,w)=>`New prompts left: ${n}${w?' (second round)':''}. `,note:'Rarity is estimated by hand, not from player statistics.',copied:'Copied.',say:['click!','clack!','blub!'],q0:'“',q1:'”',loading:'▼ loading prompts… ▼',fail:'Could not load the prompts. If the game is opened as a file from your computer, the browser blocks reading files next to it — pick questions.json below or open the game from a web host.',srcT:'⚙ prompts',srcInfo:(n,s)=>`Prompts: ${n} · source: ${s}`,cached:'saved copy',urlPh:'link to questions.json',load:'load',file:'choose file',bad:'No usable prompts in this file',okLoad:n=>`Prompts loaded: ${n}`,
+en:{title:'Blue crayfish',sub:'daily dive',subR:'random prompts',tag:'7 prompts · 20 seconds · the rarer your right answer, the deeper the crayfish dives',how:'▸ how to play',howP:'One answer per prompt. Only correct answers count, and the rarer the answer, the deeper you sink. One point is one metre, 700 m at most. Typos and plurals are fixed for you, answers in Russian count too, and answers missing from the list are checked on Wikipedia.',dive:'▼ dive ▼',res:"▼ today's results ▼",num:'dive #',rand:'random prompts ∞',day:'daily dive ⟲',lang:'русский',depth:'depth',score:'score',q:i=>`prompt ${i} of 7`,over:'dive over',cd:'diving · the clock starts in a moment',ph:'Your answer',hint:'▼ rarer answers sink deeper ▼',sug:'Did you mean: ',none:'Not on the list — try another',empty:'Type an answer',multi:'One answer at a time — pick just one',m:'m',s:'s',down:'deeper',rare:' — as rare as a blue crayfish',typed:(a,b)=>`you typed “${a}” — counted as “${b}”`,pop:'Most common answers: ',time:"time's up",stay:'The crayfish stayed put. Blub.',next:'next ▶',fin:'results ▶',noans:'no answer',blue:'Blue crayfish: ',copy:'copy',more:'7 more ▼',home:'to the surface ▲',tomorrow:'A new daily dive tomorrow. ',left:(n,w)=>`New prompts left: ${n}${w?' (second round)':''}. `,note:'Rarity is estimated by hand, not from player statistics.',copied:'Copied.',say:['click!','clack!','blub!'],q0:'“',q1:'”',checking:'checking Wikipedia…',web:'Not on the list — found on Wikipedia; rarity comes from how many languages have an article about it.',loading:'▼ loading prompts… ▼',fail:'Could not load the prompts. If the game is opened as a file from your computer, the browser blocks reading files next to it — pick questions.json below or open the game from a web host.',srcT:'⚙ prompts',srcInfo:(n,s)=>`Prompts: ${n} · source: ${s}`,cached:'saved copy',urlPh:'link to questions.json',load:'load',file:'choose file',bad:'No usable prompts in this file',okLoad:n=>`Prompts loaded: ${n}`,
  tiers:['Tadpole','Carp','Pike','Catfish','Blue crayfish'],ms:['the lily pads','the reeds','the old net','the sunken boat',"the catfish's bed",'the black pit','the blue crayfish lair'],surface:'Stayed at the surface',deeper:'Deeper than ',under:'Just under the water',
  lab:['the lily pads end here','reeds sink into the silt','the light begins to fade','an old fishing net','no duck dives this deep','a sunken boat','an old catfish sleeps here','dark as a closet','THE BLACK PIT','the water turns cold and thick','you can hear claws clicking','THE BLUE CRAYFISH LAIR','the bottom — a perfect dive ends here']}};
 let LANG='ru';
 const X=()=>TX[LANG],tn=k=>X().tiers[k-1];
+
+// ═══════════ 3. ПОДГОТОВКА ТЕКСТА ═══════════
+// norm — «нормализует» ввод: маленькие буквы, ё→е, выбрасывает пробелы, дефисы и знаки.
+//   «Роллс-Ройс» и «роллс ройс» превращаются в одно и то же: «роллсройс».
+// esc — экранирует < > & " ', чтобы текст из файла или от игрока не стал HTML-кодом.
+// stem — грубо отрезает русское окончание («бананы»→«банан», «пельменей»→«пельмен»)
+//   или английское -s/-es. Основа короче 3 букв не режется.
 const norm=s=>s.toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]/g,'');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const stem=n=>{if(/[а-я]/.test(n)){const s=n.replace(/(ами|ями|ого|его|ому|ему|ов|ев|ей|ах|ях|ом|ем|ой|ий|ый|ая|яя|ое|ее|ые|ие|ую|юю|а|я|о|е|ы|и|у|ю|ь|й)$/,'');return s.length>=3?s:n}const s=n.replace(/(ies|es|s)$/,'');return s.length>=3?s:n};
+
+// ═══════════ 4. ВОПРОСЫ ═══════════
+// DATA — массив вопросов, как он пришёл из questions.json.
+// QB.ru / QB.en — те же вопросы, подготовленные для поиска на каждом языке; QS — текущий.
+// Для каждого вопроса build() делает:
+//   m    — Map «нормализованный вариант → ответ» (и русские, и английские синонимы);
+//   st   — Map «основа слова → ответ» (если у двух ответов одна основа — null, чтобы не путать);
+//   list — все ответы по порядку (для «самых частых» и списка «Синие раки» в итогах).
+// Ответ — объект {lab: как показывать, tier: уровень 1..5}.
+// setData() проверяет присланный JSON, отбрасывает битые вопросы и пересобирает QB.
 let DATA=[],QB={ru:[],en:[]},QS=[],SRC='';
 const entry=s=>{const[ru,en]=String(s).split('|');const sp=x=>(x||'').split('/').map(y=>y.trim()).filter(Boolean);return{ra:sp(ru),ea:sp(en)}};
 function build(L){return DATA.map(d=>{if(L==='en'&&!d.en)return null;const m=new Map(),st=new Map(),list=[];
@@ -164,8 +199,26 @@ function build(L){return DATA.map(d=>{if(L==='en'&&!d.en)return null;const m=new
 function setData(j){const arr=Array.isArray(j)?j:j&&Array.isArray(j.questions)?j.questions:null;if(!arr)return false;const ids=new Set();
  const ok=arr.filter(d=>d&&typeof d.ru==='string'&&d.ru.trim()&&Array.isArray(d.t1)).map(d=>{let id=String(d.id||norm(d.ru).slice(0,30));while(ids.has(id))id+='_';ids.add(id);return{...d,id,group:d.group?String(d.group):null,en:typeof d.en==='string'&&d.en.trim()?d.en:null}});
  if(ok.length<7)return false;DATA=ok;QB={ru:build('ru'),en:build('en')};QS=QB[LANG];return true}
+
+// lev — расстояние Левенштейна: сколько букв нужно вставить, удалить или заменить,
+// чтобы из одного слова получить другое. «ламборгини» → «ламборджини» = 1.
 const lev=(a,b)=>{const d=Array.from({length:b.length+1},(_,j)=>j);for(let i=1;i<=a.length;i++){let p=d[0];d[0]=i;for(let j=1;j<=b.length;j++){const t=d[j];d[j]=Math.min(d[j]+1,d[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=t}}return d[b.length]};
+
+// look — быстрый поиск: сначала точное совпадение, потом по основе слова.
 const look=(q,n)=>q.m.get(n)||q.st.get(stem(n))||null;
+
+// ═══════════ 5. ПРОВЕРКА ОТВЕТА ═══════════
+// judge(номер вопроса, текст) возвращает одно из:
+//   {hit: ответ}  — засчитано;
+//   {multi: true} — в тексте сразу несколько разных ответов;
+//   {sug: [...]}  — не засчитано, но есть похожие (кнопки «Может, ты имел в виду»);
+//   {}            — пусто.
+// Шаги по порядку:
+//   1) look() по всей строке;
+//   2) если слов несколько — ищем окна из 3, 2, 1 слова подряд («река волга» → «волга»);
+//   3) опечатки: ближайший по lev ответ, если расстояние в пределах допуска
+//      (≤3 букв: 0, ≤5: 1, ≤9: 2, длиннее: 3) и он единственный такой;
+//   4) подсказки: ответы, которые начинаются так же, или чуть дальше по lev.
 const judge=(qi,txt)=>{const q=QS[qi],n=norm(txt);if(!n)return{};
  const h0=look(q,n);if(h0)return{hit:h0};
  const w=txt.toLowerCase().split(/[^a-zа-яё0-9'-]+/).filter(Boolean);
@@ -178,36 +231,128 @@ const judge=(qi,txt)=>{const q=QS[qi],n=norm(txt);if(!n)return{};
  for(const[k,v]of q.m)if(k.length>=4&&n.length>=4&&(k.startsWith(n)||n.includes(k)))add(v);
  for(const[d,v]of c)if(d<=sl&&(d<=lim+1||norm(v.lab)[0]===n[0]))add(v);
  return{sug:sug.slice(0,3)}};
+
+// ═══════════ 6. ВЫБОР ВОПРОСОВ ═══════════
+// grp — группа вопроса (поле group). choose() тасует вопросы и берёт 7 так,
+// чтобы из одной группы был максимум один (не будет «фрукт» и «ягода» в одном раунде).
+// AV — номера вопросов, доступных на текущем языке.
 const grp=i=>DATA[i]&&DATA[i].group||null;
 const AV=()=>QS.map((q,i)=>q?i:-1).filter(i=>i>=0);
 function choose(pool,r){const a=pool.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}const out=[],used=new Set();for(const i of a){const g=grp(i);if(g&&used.has(g))continue;out.push(i);if(g)used.add(g);if(out.length===7)break}for(const i of a){if(out.length===7)break;if(!out.includes(i))out.push(i)}return out}
+
+// rng — генератор случайных чисел с «зерном» (mulberry32): одно и то же зерно
+// всегда даёт одну и ту же последовательность. hash превращает строку в зерно.
 const rng=seed=>{let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}};
 const hash=s=>{let h=2166136261;for(const c of s)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0};
+
+// store — обёртка над localStorage, которая не падает, если хранилище недоступно.
+// Ключи: rak:lang (язык), rak:src (ссылка на вопросы), rak:qcache (копия вопросов),
+// rak:seen (сыгранные случайные вопросы), rak:ДАТА (итог нырка дня), rak:learn (ответы из Википедии).
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+// pickFresh — случайный режим: берёт вопросы, которых ещё не было (по id в rak:seen).
+// Когда новых меньше 7 — начинает второй круг.
 function pickFresh(){const key='rak:seen'+(LANG==='en'?':en':'');let seen=store.get(key)||[];const av=AV();let pool=av.filter(i=>!seen.includes(DATA[i].id)),wrap=0;if(pool.length<7){seen=[];pool=av;wrap=1}const o=choose(pool,Math.random);store.set(key,seen.concat(o.map(i=>DATA[i].id)));return{o,left:pool.length-7,wrap}}
+
+// Нырок дня: DKEY — сегодняшняя дата, DNUM — номер нырка (с 18.12.2026).
+// pick7 использует дату+язык как зерно, поэтому у всех в один день одни и те же вопросы.
 const now=new Date(),DKEY=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
 const DNUM=Math.round((Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())-Date.UTC(2026,11,18))/864e5)+1;
 const pick7=()=>choose(AV(),rng(hash(DKEY+LANG)));
 const $=id=>document.getElementById(id);
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ═══════════ 7. СОСТОЯНИЕ ИГРЫ ═══════════
+// S — всё про текущий раунд:
+//   mode  — 'day' (нырок дня) или 'free' (случайные);
+//   order — номера 7 вопросов; i — текущий вопрос (0..6);
+//   picks — ответы игрока: {a: ответ, tier, pts, typed: что ввёл, web: найден в Википедии};
+//   phase — этап: title → count (отсчёт) → q (вопрос) → fb (результат) → … → end.
+// score() — сумма очков = глубина в метрах.
 let S={phase:'title',mode:'day',order:[],i:0,picks:[]};
 const score=()=>S.picks.reduce((s,p)=>s+(p?p.pts:0),0);
 const whereTxt=sc=>{const x=X();let r=-1;MSD.forEach((d,i)=>{if(sc>=d)r=i});return sc===0?x.surface:r>=0?x.deeper+x.ms[r]:x.under};
 
+/* ═══════════ 8. ПРОВЕРКА ЧЕРЕЗ ВИКИПЕДИЮ (Wikidata) ═══════════
+   Срабатывает, когда ответа нет в questions.json.
+   1) wbsearchentities ищет предмет по названию (на русском или английском).
+   2) Оставляем только те результаты, где название совпало с тем, что ввёл игрок.
+   3) SPARQL-запрос проверяет, что предмет подходит под категорию вопроса
+      (шаблон берётся из поля "wd" вопроса в questions.json),
+      и узнаёт, на скольких языках про него есть статья (sitelinks).
+   4) Чем больше языков, тем известнее предмет и тем ниже редкость.
+   Найденные ответы запоминаются в localStorage (rak:learn) — второй раз без интернета. */
+const WD_API='https://www.wikidata.org/w/api.php',WD_SPARQL='https://query.wikidata.org/sparql';
+const wdSig=()=>typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(9000):undefined;
+// fetch с одной повторной попыткой: сервисы Wikidata иногда коротко отказывают
+async function wdFetch(url,opt){for(let k=0;;k++){try{const r=await fetch(url,{...opt,signal:wdSig()});if(r.ok)return r.json();if(k)throw new Error('HTTP '+r.status)}catch(e){if(k)throw e}await new Promise(f=>setTimeout(f,1200))}}
+async function wdSearch(text,lang){
+ const u=`${WD_API}?action=wbsearchentities&format=json&origin=*&type=item&limit=12&language=${lang}&uselang=${lang}&search=${encodeURIComponent(text)}`;
+ return(await wdFetch(u)).search||[]}
+// редкость по числу языковых версий статьи: известное — мелко, малоизвестное — глубоко
+const wdTier=sl=>sl>=150?2:sl>=70?3:sl>=25?4:5;
+async function online(d,typed){
+ if(!d||!d.wd)return null;const n=norm(typed);if(n.length<3)return null;
+ const learned=store.get('rak:learn')||{};const known=(learned[d.id]||{})[n];if(known)return known;
+ const lang=/[а-яё]/i.test(typed)?'ru':'en';
+ const same=s=>{const m=norm((s.match&&s.match.text)||s.label||'');return m===n||stem(m)===stem(n)};
+ let cand=(await wdSearch(typed,lang)).filter(same);
+ if(!cand.length&&stem(n)!==n)cand=(await wdSearch(stem(n),lang)).filter(same);
+ const ids=[...new Set(cand.map(s=>s.id).filter(id=>/^Q\d+$/.test(id)))].slice(0,10);if(!ids.length)return null;
+ const q=`SELECT ?item ?sl WHERE { VALUES ?item { ${ids.map(i=>'wd:'+i).join(' ')} } ${d.wd} ?item wikibase:sitelinks ?sl . }`;
+ // POST простой формой — без лишних CORS-проверок и без ограничения на длину адреса
+ const j=await wdFetch(WD_SPARQL,{method:'POST',body:new URLSearchParams({query:q,format:'json'})});
+ const ok=new Map((j.results.bindings||[]).map(b=>[b.item.value.split('/').pop(),+b.sl.value]));
+ const best=cand.find(s=>ok.has(s.id));if(!best)return null;
+ const sl=ok.get(best.id);if(sl<(d.wdMin||5))return null;
+ const v={lab:String((best.match&&best.match.text)||best.label||typed),tier:wdTier(sl),sl};
+ (learned[d.id]=learned[d.id]||{})[n]=v;store.set('rak:learn',learned);return v}
+
 /* ---------- мир ---------- */
+
+// ═══════════ 9. МИР: CANVAS ═══════════
+// Игра рисует в маленький canvas (примерно 200 точек в ширину) и растягивает его на весь экран
+// с image-rendering: pixelated — так получается пиксель-арт без картинок.
+// VW×VH — размер canvas в «пикселях игры», SX/SY — во сколько раз он растянут,
+// SURF — где по высоте поверхность воды. PX — сколько пикселей занимает 1 метр глубины.
 const cv=$('cv'),ctx=cv.getContext('2d'),world=$('world');
 const PX=3;let VW=200,VH=300,SX=3,SY=3,SURF=170;
 const dY=d=>SURF+12+d*PX;
+
+// Состояние анимации:
+//   camY  — сколько пикселей мира скрыто сверху (камера);
+//   crD   — текущая глубина рака в метрах, tgtD — куда он должен нырнуть;
+//   onPad — рак сидит на кувшинке (стартовый экран); jump — прыжок в воду;
+//   tw    — текущий нырок {a: откуда, b: куда, t: прогресс 0..1, dur: длительность};
+//   lastLab — последняя пройденная подпись глубины (для всплывающих табличек).
 let camY=0,crD=0,tgtD=0,onPad=true,jump=null,jumpDone=null,TT=0,tw=null,lastLab=-1;
+
+// ease — кривая нырка: первые 15% рак чуть поднимается (замах),
+// потом плавный разгон и торможение (cubic in-out).
 const ease=p=>{if(p<.15)return -.05*Math.sin(p/.15*Math.PI);const q=(p-.15)/.85;return q<.5?4*q*q*q:1-((-2*q+2)**3)/2};
+
+// P — частицы: b — пузырь (всплывает), s — брызги (падают обратно), k — искры, l — полосы скорости.
 const P=[];
+
+// WC — заранее посчитанный цвет воды для каждого метра 0..760 (плавный переход по точкам st).
 const WC=[];{const st=[[0,[64,165,203]],[90,[28,108,150]],[260,[12,60,96]],[480,[6,34,57]],[760,[2,11,20]]];for(let d=0;d<=760;d++){let k=0;while(k<st.length-2&&d>st[k+1][0])k++;const[a,ca]=st[k],[b,cb]=st[k+1],t=Math.min(1,Math.max(0,(d-a)/(b-a)));WC.push(`rgb(${ca.map((v,i)=>Math.round(v+(cb[i]-v)*t)).join()})`)}}
 const R=rng(11);
+
+// Декорации с фиксированным зерном rng(11): облака, рыбы, уступы с водорослями, планктон.
+// Зерно постоянное, поэтому мир у всех выглядит одинаково.
 const CLOUDS=[...Array(6)].map(()=>({x:R()*500,y:.1+R()*.42,v:1.5+R()*3}));
 const FISH=[...Array(16)].map(()=>({d:20+R()*620,v:(R()>.5?1:-1)*(5+R()*11),x:R()*600,l:4+Math.floor(R()*4)}));
 const LEDGE=[...Array(12)].map((_,i)=>({d:35+i*52+R()*18,side:i%2,w:8+Math.floor(R()*12),h:3+Math.floor(R()*3),weed:3+Math.floor(R()*4)}));
 const PLK=[...Array(70)].map(()=>({x:R(),d:400+R()*300}));
+
+// LAB — подписи по глубине [метры, крупная?]. Сами тексты лежат в TX.lab.
 const LAB=[[15],[45],[85],[125],[185],[250],[330],[395],[430,1],[505],[580],[650,1],[705]];
+
+// ═══════════ 10. СПРАЙТ РАКА ═══════════
+// Рак нарисован строками: каждая буква — пиксель своего цвета из PAL, точка — пусто.
+// LEG — два кадра ножек (чередуются — рак «шевелится»).
+// SPRD — тот же рисунок, повёрнутый головой вниз (для нырка), считается из SPR.
+// DARK — тёмная палитра для раков в логове на дне.
 const SPR=["..............a.....","............aa.a....","....BBBBBBBBa...a...","DD.BLBLBLBBBBBB.....","DLDBBBBBBBBBBEBBCCC.","DDDBBBBBBBBBBBBCLLLC","DD..BB.BB.BBBBBBCCC."];
 const LEG=["......k.k.k.k.......",".....k.k.k.k........"];
 const PAL={D:'#1d44b0',B:'#2f6bff',L:'#86b6ff',C:'#4a86ff',a:'#b5d1ff',E:'#041420',k:'#1d44b0'};
@@ -216,15 +361,27 @@ const SPRD=[0,1].map(f=>{const o=SPR.concat([LEG[f]]),H=o.length;return[...Array
 function sprD(x,y,f){x=Math.round(x-4);y=Math.round(y-12);const rows=SPRD[f&1];for(let r=0;r<rows.length;r++){const s=rows[r];for(let i=0;i<s.length;i++){const ch=s[i];if(ch==='.')continue;ctx.fillStyle=PAL[ch];ctx.fillRect(x+i,y+r,1,1)}}}
 function spr(x,y,f,pal){x=Math.round(x-10);y=Math.round(y-4);const rows=SPR.concat([LEG[f&1]]);for(let r=0;r<rows.length;r++){const s=rows[r];for(let i=0;i<s.length;i++){const ch=s[i];if(ch==='.')continue;ctx.fillStyle=pal[ch];ctx.fillRect(x+i,y+r,1,1)}}}
 function pc(cx,cy,r){cx=Math.round(cx);cy=Math.round(cy);for(let dy=-r;dy<=r;dy++){const h=Math.floor(Math.sqrt(r*r-dy*dy));ctx.fillRect(cx-h,cy+dy,2*h+1,1)}}
+
+// crPos — где сейчас рак: на кувшинке, в прыжке (парабола) или на глубине crD.
 function crPos(){const x0=Math.round(VW*.42);if(jump){const e=Math.min(1,jump.t),y0=SURF-5,y1=dY(0);return[x0,y0+(y1-y0)*e-34*4*e*(1-e)]}if(onPad)return[x0,SURF-5];return[x0+Math.sin(TT*.7)*3+(tw?Math.sin(TT*18):0),dY(crD)]}
+
+// Создатели частиц: bub — пузырь, splash — брызги при прыжке, sparkle — искры за ответ.
 const bub=(x,y)=>{if(P.length<400)P.push({k:'b',x:x+(Math.random()-.5)*6,y,v:14+Math.random()*18,life:8,c:'rgba(214,241,250,.75)',s:Math.random()<.3?2:1})};
 const splash=x=>{for(let i=0;i<30;i++)P.push({k:'s',x,y:SURF-1,vx:(Math.random()-.5)*80,vy:-40-Math.random()*70,life:1.6,c:i%3?'#eaf8fd':'#9fdaf0',s:Math.random()<.3?2:1})};
 const sparkle=(x,y,col,n)=>{for(let i=0;i<n;i++){const a=Math.random()*6.283,v=10+Math.random()*45;P.push({k:'k',x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:.5+Math.random()*.9,c:i%2?col:'#ffffff',s:Math.random()<.4?2:1})}};
+
+// stepP — двигает частицы каждый кадр и удаляет «умершие».
 function stepP(dt){for(let i=P.length-1;i>=0;i--){const p=P[i];p.life-=dt;if(p.life<=0){P.splice(i,1);continue}
  if(p.k==='b'){p.y-=p.v*dt;p.x+=Math.sin(p.y*.2)*.15;if(p.y<SURF+1)p.life=0}
  else if(p.k==='s'){p.vy+=170*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;if(p.y>SURF+1&&p.vy>0)p.life=0}
  else if(p.k==='k'){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.96;p.vy*=.96}}}
 
+
+// ═══════════ 11. РИСОВАНИЕ КАДРА ═══════════
+// Порядок: небо (солнце, облака, холмы) → вода по глубине → лучи света → поверхность,
+// камыши, кувшинки → уступы с водорослями → рыбы → сеть → лодка → сом → планктон →
+// дно с логовом → линейка глубины → частицы → рак (со «шлейфом» во время нырка).
+// vis() проверяет, видна ли вещь камере, чтобы не рисовать лишнее.
 function render(t){const c=ctx,w=VW,h=VH,cy=Math.round(camY),vis=(y,m)=>y>cy-(m||30)&&y<cy+h+(m||30);
  c.setTransform(1,0,0,1,0,-cy);
  if(cy<SURF){const g=c.createLinearGradient(0,0,0,SURF);g.addColorStop(0,'#74c0e6');g.addColorStop(.62,'#bfe5f3');g.addColorStop(1,'#ffdcb4');c.fillStyle=g;c.fillRect(0,0,w,SURF);
@@ -252,11 +409,22 @@ function render(t){const c=ctx,w=VW,h=VH,cy=Math.round(camY),vis=(y,m)=>y>cy-(m|
  const[x,y]=crPos(),mv=jump||tw,fr=Math.floor(t*(mv?10:2))%2;if(tw&&tw.t>.15&&tw.b>tw.a){for(let g=3;g>=1;g--){c.globalAlpha=.1*(4-g);sprD(x,y-g*8,fr)}c.globalAlpha=1;sprD(x,y,fr)}else spr(x,y,fr,PAL);
  c.setTransform(1,0,0,1,0,0)}
 
+
+// layout — пересчитывает размеры при повороте или изменении окна
+// и расставляет HTML-подписи глубины (#world) над canvas.
 function layout(){const w=innerWidth,h=innerHeight,sc=Math.max(2,Math.round(Math.min(w/180,h/240)));VW=Math.ceil(w/sc);VH=Math.ceil(h/sc);cv.width=VW;cv.height=VH;SX=w/VW;SY=h/VH;SURF=Math.round(VH*.58);ctx.imageSmoothingEnabled=false;
  world.innerHTML=LAB.map(([d,z],i)=>{const t=esc(X().lab[i]);return`<div class="lab ${i%2?'l':'r'}${z?' z':''}" style="top:${(dY(d)*SY).toFixed(1)}px">${i%2?'── '+t:t+' ──'}</div>`}).join('')+[100,200,300,400,500,600,700].map(d=>`<div class="tick" style="top:${(dY(d)*SY).toFixed(1)}px">${d} ${X().m}</div>`).join('')}
 addEventListener('resize',layout);layout();
 
 let last=0;
+
+// ═══════════ 12. ГЛАВНЫЙ ЦИКЛ ═══════════
+// frame вызывается браузером ~60 раз в секунду (requestAnimationFrame):
+//   1) прыжок или нырок двигают рака (tw → ease);
+//   2) пузыри и полосы скорости;
+//   3) камера плавно догоняет рака (он держится на 66% высоты экрана);
+//   4) render() и сдвиг HTML-подписей вслед за камерой;
+//   5) табло глубины и таблички «▼ затонувшая лодка» при прохождении отметок.
 function frame(now){const dt=Math.min(.05,last?(now-last)/1000:0);last=now;TT+=dt;
  if(jump){jump.t+=dt/.9;if(!jump.sp&&jump.t>.55){jump.sp=1;splash(Math.round(VW*.42))}if(jump.t>=1){jump=null;onPad=false;crD=0;const f=jumpDone;jumpDone=null;f&&f()}}
  else if(!onPad){if(!tw&&crD!==tgtD){tw={a:crD,b:tgtD,t:0,dur:RM?.01:Math.min(3.4,.9+Math.abs(tgtD-crD)/100*1.8)};const[x,y]=crPos();for(let k=0;k<10;k++)bub(x+(Math.random()-.5)*14,y-4)}
@@ -273,7 +441,10 @@ function frame(now){const dt=Math.min(.05,last?(now-last)/1000:0);last=now;TT+=d
 requestAnimationFrame(frame);
 function toast(t){const e=$('toast');e.textContent='▼ '+t;e.hidden=false;e.style.animation='none';void e.offsetWidth;e.style.animation='';clearTimeout(e._t);e._t=setTimeout(()=>e.hidden=true,1700)}
 
+
+// Пасхалка: нажатие на рака — «щёлк!» и искры.
 cv.addEventListener('pointerdown',e=>{const[x,y]=crPos(),wx=e.clientX/SX,wy=e.clientY/SY+camY;if(Math.hypot(wx-x,wy-y)>16)return;const s=$('say');s.textContent=X().say[Math.floor(Math.random()*3)];s.hidden=false;s.style.left=(x*SX+18)+'px';s.style.top=((y-camY)*SY-44)+'px';s.style.animation='none';void s.offsetWidth;s.style.animation='';sparkle(x+8,y-2,'#86b6ff',14);clearTimeout(s._t);s._t=setTimeout(()=>s.hidden=true,900)});
+
 
 
 
@@ -282,45 +453,76 @@ const play=$('play'),hud=$('hud');
 let timer=null,tEnd=0,adv=null,cdT=null;
 const dayKey=()=>'rak:'+(LANG==='en'?'en:':'')+DKEY;
 const stopAll=()=>{clearInterval(timer);clearTimeout(adv);clearInterval(cdT);$('cd').hidden=true};
+
+// ═══════════ 13. ЭКРАНЫ И ХОД ИГРЫ ═══════════
+// applyLang — переводит все надписи и пересобирает QS под выбранный язык.
 function applyLang(){QS=QB[LANG];document.documentElement.lang=LANG;const x=X();
  $('logo').innerHTML=[...x.title].map((ch,i)=>ch===' '?' ':`<span style="animation-delay:${(i*.12).toFixed(2)}s">${esc(ch)}</span>`).join('');
  $('howS').textContent=x.how;$('howP').textContent=x.howP;$('tag').textContent=x.tag;$('hDl').textContent=x.depth;$('hSl').textContent=x.score;$('cdT').textContent=x.cd;$('lng').textContent=x.lang;
  $('srcS').textContent=x.srcT;$('srcU').placeholder=x.urlPh;$('srcL').textContent=x.load;$('srcFL').textContent=x.file;srcInfo();
  $('ladder').innerHTML=T.slice(1).map((t,k)=>`<div class="rung"><b style="color:${t.c}">${tn(k+1)}</b><i style="width:${t.p}%;background:${t.c}"></i><span style="color:${t.c}">${t.p}</span></div>`).join('');
  layout()}
+
+// newState — новый раунд. Для нырка дня проверяет, не сыгран ли он уже сегодня
+// (тогда сразу будут итоги). Для случайного режима вопросы выбираются при старте.
 function newState(mode){if(mode!=='day'){S={mode,lang:LANG,order:[],i:0,picks:[],phase:'title'};return}
  const done=store.get(dayKey()),ord=done&&Array.isArray(done.ids)?done.ids.map(id=>DATA.findIndex(d=>d.id===id)):[],ok=ord.length===7&&ord.every(i=>i>=0&&QS[i]);
  S={mode,lang:LANG,order:ok?ord:pick7(),i:0,picks:[],phase:'title'};if(ok&&done.picks)S.picks=done.picks,S.done=1}
+
+// sqs — 7 квадратиков прогресса вверху, номер вопроса и очки.
 function sqs(){$('sq').innerHTML=[...Array(7)].map((_,k)=>{const p=S.picks[k];return`<i class="${k===S.i&&S.phase!=='end'?'on':''}" style="${p?'background:'+(p.tier?T[p.tier].c:'#41586a'):''}"></i>`}).join('');$('hQ').textContent=S.phase==='end'?X().over:X().q(S.i+1);$('hS').textContent=score()}
+
+// showTitle — стартовый экран: рак на кувшинке, камера наверху.
 function showTitle(){stopAll();const x=X();S.phase='title';onPad=true;jump=null;tw=null;lastLab=-1;crD=tgtD=0;$('title').hidden=false;$('menu').hidden=false;world.hidden=true;hud.hidden=true;play.hidden=true;
  $('sub').textContent=S.mode==='day'?x.sub:x.subR;$('num').textContent=S.mode==='day'?x.num+DNUM:'';
  $('go').disabled=!DATA.length;$('go').textContent=!DATA.length?x.loading:S.mode==='day'&&S.done?x.res:x.dive;$('alt').textContent=S.mode==='day'?x.rand:x.day}
+
+// begin — «Нырнуть»: прыжок в воду, затем отсчёт 3-2-1 (или сразу итоги, если день сыгран).
 function begin(){stopAll();world.hidden=false;$('title').hidden=true;$('menu').hidden=true;hud.hidden=false;play.hidden=true;
  if(S.mode!=='day'&&!S.order.length){const f=pickFresh();S.order=f.o;S.left=f.left;S.wrap=f.wrap}
  if(S.done){S.phase='end';sqs();const go=()=>{tgtD=score();showEnd()};if(onPad){jump={t:0};jumpDone=go}else go();return}
  S.phase='count';S.i=0;sqs();
  if(onPad){jump={t:0};jumpDone=countdown}else{tgtD=0;const w=setInterval(()=>{if(crD<3){clearInterval(w);countdown()}},120)}}
 function countdown(){let n=3;$('cdN').textContent=n;$('cd').hidden=false;cdT=setInterval(()=>{n--;if(n<=0){clearInterval(cdT);$('cd').hidden=true;askQ();return}const b=$('cdN');b.textContent=n;b.style.animation='none';void b.offsetWidth;b.style.animation=''},750)}
+
+// askQ — показывает вопрос и запускает таймер.
+// Отправка формы: judge() → если нет в списке, online() (Википедия) → подсказки.
+// tick каждые 200 мс обновляет полоску времени; по нулю — finish с пустым ответом.
 function askQ(){stopAll();S.phase='q';sqs();const x=X(),qi=S.order[S.i];tEnd=Date.now()+SEC*1000;play.hidden=false;
  play.innerHTML=`<div class="box card"><div class="lbl px"><span>${x.q(S.i+1)}</span><span id="sec">${SEC} ${x.s}</span></div><h2 id="prompt">${esc(QS[qi].q)}</h2><div id="tm">${'<i></i>'.repeat(SEC)}</div>
  <form id="f" autocomplete="off"><input id="ans" placeholder="${esc(x.ph)}" aria-label="${esc(x.ph)}" enterkeyhint="go" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="ok px" aria-label="OK">↵</button></form><div class="msg" id="msg">${esc(x.hint)}</div></div>`;
  play.style.animation='none';void play.offsetWidth;play.style.animation='';
  const inp=$('ans');try{inp.focus({preventScroll:true})}catch(e){}
- $('f').onsubmit=e=>{e.preventDefault();const typed=inp.value.trim(),r=judge(qi,typed),msg=$('msg');
+ let busy=false;
+ $('f').onsubmit=async e=>{e.preventDefault();if(busy)return;const typed=inp.value.trim(),r=judge(qi,typed),msg=$('msg');
   if(r.hit){finish({a:r.hit.lab,tier:r.hit.tier,pts:T[r.hit.tier].p,typed});return}
+  // нет в списке → спрашиваем Википедию; таймер на это время останавливается
+  if(!r.multi&&norm(typed).length>=3&&DATA[qi].wd){busy=true;const left=tEnd-Date.now();clearInterval(timer);msg.textContent=x.checking;inp.disabled=true;
+   let v=null;try{v=await online(DATA[qi],typed)}catch(er){}
+   busy=false;inp.disabled=false;if(S.phase!=='q'||S.order[S.i]!==qi)return;
+   if(v){finish({a:v.lab,tier:v.tier,pts:T[v.tier].p,typed,web:1});return}
+   tEnd=Date.now()+left;timer=setInterval(tick,200);try{inp.focus({preventScroll:true})}catch(er){}}
   if(r.multi)msg.textContent=x.multi;
   else if(r.sug&&r.sug.length){msg.innerHTML=esc(x.sug)+r.sug.map((v,k)=>`<button type="button" class="chip" data-k="${k}">${esc(v.lab)}</button>`).join('');msg.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{const v=r.sug[+b.dataset.k];finish({a:v.lab,tier:v.tier,pts:T[v.tier].p,typed})})}
   else msg.textContent=norm(typed)?x.none:x.empty;
   inp.classList.remove('shake');void inp.offsetWidth;inp.classList.add('shake');inp.select()};
  const tick=()=>{const left=Math.max(0,tEnd-Date.now()),s=Math.ceil(left/1000),tm=$('tm');if(!tm)return;$('sec').textContent=s+' '+x.s;[...tm.children].forEach((el,k)=>el.classList.toggle('off',k>=s));tm.classList.toggle('low',left<5000);if(!left)finish({a:null,tier:0,pts:0})};
  tick();timer=setInterval(tick,200)}
+
+// finish — ответ принят: записывает его в S.picks, задаёт новую глубину tgtD
+// (нырок запустится сам в frame), показывает уровень, искры и самые частые ответы.
+// Через 3,6 с (или по кнопке) — next().
 function finish(p){stopAll();S.picks[S.i]=p;S.phase='fb';tgtD=score();sqs();const x=X(),t=T[p.tier],last=S.i===6,Q=(s)=>x.q0+esc(s)+x.q1;
  const pop=QS[S.order[S.i]].list.filter(v=>v.tier===1).slice(0,3).map(v=>v.lab).filter(l=>l!==p.a);
  const popL=pop.length?`<div class="fix">${esc(x.pop)}${pop.map(esc).join(', ')}</div>`:'';
- play.innerHTML=`<div class="box fb">${p.tier?`<div class="badge px" style="color:${t.c}">${esc(tn(p.tier))}</div><div class="plus px">+${t.p} ${x.m} ${x.down}</div><p>${Q(p.a)}${p.tier===5?esc(x.rare):''}</p>${p.typed&&norm(p.typed)!==norm(p.a)?`<div class="fix">${esc(x.typed(p.typed,p.a))}</div>`:''}`:`<div class="badge px" style="color:#a8cfe0">${esc(x.time)}</div><p>${esc(x.stay)}</p>`}${popL}<button class="nx px" id="nx">${last?x.fin:x.next}</button></div>`;
+ play.innerHTML=`<div class="box fb">${p.tier?`<div class="badge px" style="color:${t.c}">${esc(tn(p.tier))}</div><div class="plus px">+${t.p} ${x.m} ${x.down}</div><p>${Q(p.a)}${p.tier===5?esc(x.rare):''}</p>${p.typed&&norm(p.typed)!==norm(p.a)?`<div class="fix">${esc(x.typed(p.typed,p.a))}</div>`:''}${p.web?`<div class="fix">${esc(x.web)}</div>`:''}`:`<div class="badge px" style="color:#a8cfe0">${esc(x.time)}</div><p>${esc(x.stay)}</p>`}${popL}<button class="nx px" id="nx">${last?x.fin:x.next}</button></div>`;
  const[cx,cy]=crPos();if(p.tier)setTimeout(()=>{const[x2,y2]=crPos();sparkle(x2+6,y2,t.c,p.tier===5?90:14+p.tier*6)},p.tier===5?300:900);else for(let k=0;k<5;k++)setTimeout(()=>bub(cx+8,cy-3),k*140);
  $('nx').onclick=next;$('nx').focus({preventScroll:true});adv=setTimeout(next,p.tier?3600:2400)}
+
+// next — следующий вопрос или итоги. Итог нырка дня сохраняется в localStorage.
 function next(){stopAll();if(S.i>=6){if(S.mode==='day'){store.set(dayKey(),{picks:S.picks,ids:S.order.map(i=>DATA[i].id)});S.done=1}showEnd()}else{S.i++;askQ()}}
+
+// showEnd — итоги: глубина, ответы и «Синие раки» (самые редкие) к каждому вопросу.
 function showEnd(){stopAll();S.phase='end';sqs();const x=X(),sc=score(),lbl=S.mode==='day'?x.num+DNUM:x.subR,marks=S.picks.map(p=>p&&p.tier?T[p.tier].s:'×').join(' ');play.hidden=false;
  play.innerHTML=`<div class="box end"><div class="lbl px"><span>${esc(lbl)}</span><span>${marks}</span></div><h2 class="px">${sc} ${x.m}</h2><p class="zone">${esc(whereTxt(sc))}</p>
  <div class="list">${S.order.map((qi,k)=>{const p=S.picks[k]||{tier:0,pts:0},sn=QS[qi].list.filter(v=>v.tier===5).map(v=>v.lab);return`<div class="row"><div><div class="q">${esc(QS[qi].q)}</div><div class="a" style="color:${p.tier?T[p.tier].c:'#a8cfe0'}">${p.a?esc(p.a)+' · '+esc(tn(p.tier)):esc(x.noans)}</div></div><div class="p px">+${p.pts}</div><div class="r">${esc(x.blue)}${sn.map(esc).join(', ')}</div></div>`}).join('')}</div>
@@ -331,6 +533,11 @@ function showEnd(){stopAll();S.phase='end';sqs();const x=X(),sc=score(),lbl=S.mo
 $('go').onclick=begin;
 $('alt').onclick=()=>{if(S.mode==='day'){newState('free');begin()}else{newState('day');showTitle()}};
 $('lng').onclick=()=>{LANG=LANG==='ru'?'en':'ru';store.set('rak:lang',LANG);applyLang();newState(S.mode);showTitle()};
+
+// ═══════════ 14. ЗАГРУЗКА ВОПРОСОВ ═══════════
+// loadQ — при запуске: ссылка из ?q=, сохранённая ссылка или соседний questions.json;
+// если не вышло — сохранённая копия; если и её нет — меню «⚙ вопросы» с выбором файла.
+// useData — подключает новый набор (по ссылке или из файла) и запоминает копию.
 function srcInfo(){const x=X();$('srcInfo').textContent=DATA.length?x.srcInfo(AV().length,SRC):''}
 function useData(j,label){if(!setData(j))return false;SRC=label;try{localStorage.setItem('rak:qcache',JSON.stringify(j))}catch(e){}newState(S.mode==='day'?'day':'free');showTitle();srcInfo();return true}
 async function fetchQ(url){const r=await fetch(url,{cache:'no-cache'});if(!r.ok)throw new Error(r.status);return r.json()}
@@ -341,6 +548,11 @@ async function loadQ(){const u=new URLSearchParams(location.search).get('q')||st
  try{const j=await fetchQ(u);if(setData(j)){SRC=u;try{localStorage.setItem('rak:qcache',JSON.stringify(j))}catch(e){}return true}}catch(e){}
  const c=store.get('rak:qcache');if(c&&setData(c)){SRC=X().cached;return true}return false}
 const hot=window.claude?.hot;hot?.snapshot?.(()=>S);
+
+// ═══════════ 15. СТАРТ ═══════════
+// start — точка входа: язык → загрузка вопросов → стартовый экран.
+// claude.hot нужен только в артефакте на claude.ai (сохраняет игру при обновлении страницы);
+// на обычном сайте его нет, и игра просто стартует.
 async function start(d){LANG=(d&&d.lang)||store.get('rak:lang')||'ru';if(!TX[LANG])LANG='ru';applyLang();showTitle();
  const ok=await loadQ();QS=QB[LANG];applyLang();
  if(!ok){showTitle();$('go').textContent='▲ '+X().srcT+' ▲';$('srcBox').open=true;$('srcMsg').textContent=X().fail;return}
